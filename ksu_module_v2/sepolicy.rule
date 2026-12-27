@@ -1,0 +1,30 @@
+# Allow MiShare (platform_app / platform_app_36) and Quick Share Extension (priv_app / priv_app_36) to bind DomesticXOsComm & mosey_server
+allow platform_app default_android_service service_manager find
+allow platform_app_36 default_android_service service_manager find
+allow priv_app default_android_service service_manager find
+allow priv_app_36 default_android_service service_manager find
+allow gmscore_app default_android_service service_manager find
+
+allow platform_app su binder { call transfer }
+allow platform_app_36 su binder { call transfer }
+allow priv_app su binder { call transfer }
+allow priv_app_36 su binder { call transfer }
+allow gmscore_app su binder { call transfer }
+
+allow su platform_app binder { call transfer }
+allow su platform_app_36 binder { call transfer }
+allow su priv_app binder { call transfer }
+allow su priv_app_36 binder { call transfer }
+allow su gmscore_app binder { call transfer }
+
+allow platform_app su fd use
+allow platform_app_36 su fd use
+allow priv_app su fd use
+allow priv_app_36 su fd use
+allow gmscore_app su fd use
+
+allow su default_android_service service_manager { add find }
+allow platform_app proc_net file { read getattr open }
+allow platform_app_36 proc_net file { read getattr open }
+allow priv_app proc_net file { read getattr open }
+allow priv_app_36 proc_net file { read getattr open }

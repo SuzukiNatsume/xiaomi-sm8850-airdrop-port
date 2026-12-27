@@ -1,0 +1,10 @@
+#!/sbin/sh
+umask 022
+ui_print() { echo "$1"; }
+OUTFD=$2
+ZIPFILE=$3
+. /data/adb/ksu/bin/busybox 2>/dev/null || true
+ui_print "- Installing Xiaomi SM8850 (8e5) Native AirDrop Port v2.0"
+ui_print "- Supports MiShare + Google Quick Share (Mosey)"
+ui_print "- Tested on REDMI K90 Pro Max (myron)"
+exit 0

@@ -1,0 +1,6 @@
+id=myron_airdrop_port
+name=Myron Native AirDrop Port
+version=v1.0
+versionCode=1
+author=Antigravity
+description=Backports native Xiaomi AirDrop (AWDL/Wonder/DomesticXOsComm) to REDMI K90 Pro Max (myron, SM8850, OS4.0) using OnePlus 15 FW/drivers and Xiaomi 18 Pro Max HAL.
