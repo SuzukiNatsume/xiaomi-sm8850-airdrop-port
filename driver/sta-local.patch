@@ -1,0 +1,114 @@
+--- a/wonder/wondertap_internal.h
++++ b/wonder/wondertap_internal.h
+@@ -32,6 +32,9 @@
+ 	enum wondertap_station_action action;
+ };
+ 
++/* Match WLAN_PASSTHRU_MAX_PEER. Private to Wonder, never passed to QCA. */
++#define WONDER_LOCAL_PEERS 7
++
+ struct wondertap_data {
+ 	void *vendor_handle;
+ 	enum wondertap_state state;
+@@ -53,6 +56,8 @@
+ 	u8 query_mac_addr[ETH_ALEN];
+ 	const struct wondertap_ops *wonder_ops;
+ 	struct wonder_data *wonder;
++	/* Protected by lock. A zero MAC marks a vacant entry. */
++	struct wondertap_station_info local_peers[WONDER_LOCAL_PEERS];
+ };
+ 
+ /**
+--- a/wonder/wondertap.c
++++ b/wonder/wondertap.c
+@@ -149,6 +149,7 @@
+ 	}
+ 
+ 	if (ret == 0) {
++		memset(wondertap->local_peers, 0, sizeof(wondertap->local_peers));
+ 		wondertap->state = WONDERTAP_STATE_UP;
+ 		wonder_info("Vendor init successful. State set to UP.\n");
+ 
+@@ -209,6 +210,7 @@
+ 	wondertap->cached_channel_schedule.channel_list = NULL;
+ 	wondertap->cached_channel_schedule.channel_list_len = 0;
+ 
++	memset(wondertap->local_peers, 0, sizeof(wondertap->local_peers));
+ 	wondertap->state = WONDERTAP_STATE_DOWN;
+ 	mutex_unlock(&wondertap->lock);
+ }
+@@ -490,6 +492,56 @@
+ 	return ret;
+ }
+ 
++static int wondertap_local_station(struct wondertap_data *wt,
++				   enum wondertap_station_action action,
++				   struct wondertap_station_info *info)
++{
++	struct wondertap_station_info *entry = NULL, *empty = NULL;
++	unsigned int i;
++
++	if (!info || !is_valid_ether_addr(info->mac))
++		return -EINVAL;
++
++	for (i = 0; i < ARRAY_SIZE(wt->local_peers); i++) {
++		struct wondertap_station_info *peer = &wt->local_peers[i];
++
++		if (ether_addr_equal(peer->mac, info->mac)) {
++			entry = peer;
++			break;
++		}
++		if (!empty && is_zero_ether_addr(peer->mac))
++			empty = peer;
++	}
++
++	switch (action) {
++	case WONDERTAP_STATION_STATE_NEW:
++		if (entry)
++			return 0;
++		if (!empty)
++			return -ENOSPC;
++		*empty = *info;
++		break;
++	case WONDERTAP_STATION_STATE_UPDATE:
++		if (!entry)
++			return -ENOENT;
++		*entry = *info;
++		break;
++	case WONDERTAP_STATION_STATE_QUERY:
++		if (!entry)
++			return -ENOENT;
++		*info = *entry;
++		break;
++	case WONDERTAP_STATION_STATE_DEL:
++		if (!entry)
++			return -ENOENT;
++		memset(entry, 0, sizeof(*entry));
++		break;
++	default:
++		return -EINVAL;
++	}
++	return 0;
++}
++
+ int wondertap_set_station_info(struct wondertap_data *wondertap,
+ 		const enum wondertap_station_action action,
+ 		struct wondertap_station_info *info)
+@@ -504,6 +556,17 @@
+ 		goto out_unlock;
+ 	}
+ 
++	/* Fixed-rate sessions still receive vendor station management commands.
++	 * Keep them local. The QCA station entry point checks only device
++	 * capability, not whether acceleration was requested for this session. */
++	if (!wondertap->init_params.ampdu_enable &&
++	    !wondertap->init_params.rate_adaptation_enable) {
++		ret = wondertap_local_station(wondertap, action, info);
++		pr_info_ratelimited("myron612-sta: local op=%u ret=%d\n",
++				    (unsigned int)action, ret);
++		goto out_unlock;
++	}
++
+ 	if (!wondertap->wonder_ops || !wondertap->wonder_ops->set_station_info) {
+ 		pr_warn("wondertap ops is not supported.\n");
+ 		ret = -EOPNOTSUPP;

@@ -1,0 +1,28 @@
+--- a/wonder/wondertap.c
++++ b/wonder/wondertap.c
+@@ -510,10 +510,25 @@
+ 		goto out_unlock;
+ 	}
+ 
++	/* The provider accepts station commands even in fixed-rate mode.
++	 * Honour the active session, not a pending module parameter change.
++	 * Allow cleanup and query of any existing station. */
++	if (!wondertap->init_params.ampdu_enable &&
++	    !wondertap->init_params.rate_adaptation_enable &&
++	    (action == WONDERTAP_STATION_STATE_NEW ||
++	     action == WONDERTAP_STATION_STATE_UPDATE)) {
++		ret = -EOPNOTSUPP;
++		goto out_unlock;
++	}
++
+ 	ret = wondertap->wonder_ops->set_station_info(
+ 		wondertap->vendor_handle, action, info);
+ 
+ out_unlock:
++	pr_info_ratelimited("myron612-sta: op=%u caps=%x agg=%u ra=%u ret=%d\n",
++			    (unsigned int)action, (unsigned int)info->capability_mask,
++			    (unsigned int)wondertap->init_params.ampdu_enable,
++			    (unsigned int)wondertap->init_params.rate_adaptation_enable, ret);
+ 	mutex_unlock(&wondertap->lock);
+ 	return ret;
+ }

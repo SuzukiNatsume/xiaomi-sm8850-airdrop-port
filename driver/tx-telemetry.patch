@@ -1,0 +1,32 @@
+--- a/vendor/qcom/opensource/wlan/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
++++ b/vendor/qcom/opensource/wlan/qca-wifi-host-cmn/dp/wifi3.0/dp_tx.c
+@@ -10047,6 +10047,29 @@
+ 
+ 	length = dp_tx_get_pkt_len(tx_desc);
+ 
++	/* Diagnostic build only. Cumulative passthrough completions, no packet data. */
++	if (length >= 1000 && ts->release_src == HAL_TX_COMP_RELEASE_SOURCE_TQM) {
++		static atomic_t done, ack, retries, valid;
++		static unsigned long next;
++		unsigned long now = jiffies, old = READ_ONCE(next);
++
++		atomic_inc(&done);
++		if (ts->status == HAL_TX_TQM_RR_FRAME_ACKED)
++			atomic_inc(&ack);
++		if (ts->transmit_cnt > 1)
++			atomic_add(ts->transmit_cnt - 1, &retries);
++		if (ts->valid)
++			atomic_inc(&valid);
++		if ((!old || time_after_eq(now, old)) &&
++		    cmpxchg(&next, old, now + HZ) == old)
++			pr_info("myron612-tx: done=%d ack=%d retries=%d valid=%d sample=%u type=%u bw=%u mcs=%u status=%u\n",
++				atomic_read(&done), atomic_read(&ack),
++				atomic_read(&retries), atomic_read(&valid),
++				(unsigned int)ts->valid, (unsigned int)ts->pkt_type,
++				(unsigned int)ts->bw, (unsigned int)ts->mcs,
++				(unsigned int)ts->status);
++	}
++
+ 	dp_status = dp_tx_hw_to_qdf(ts->status);
+ 	if (soc->dp_debug_log_en) {
+ 		dp_tx_comp_debug("--------------------\n"

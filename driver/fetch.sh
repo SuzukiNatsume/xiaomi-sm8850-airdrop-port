@@ -20,3 +20,4 @@ done
 patch --fuzz=0 -p1 < wonder-612.patch
 patch --fuzz=0 -p1 < qca-612.patch
 patch --fuzz=0 -p1 < diagnostics.patch
+patch --fuzz=0 -p1 < tx-allow.patch

@@ -31,7 +31,8 @@ if ! grep -q 'wlan_hdd_wondertap_init' /proc/kallsyms 2>/dev/null; then
 fi
 
 # 2. Load Google Wonder virtual mac80211 driver + DT/sysctl shim AFTER wlan0 is on phy0
-lsmod | grep -q '^wonder ' || insmod "$MODDIR/modules/wonder.ko"
+tx_allow=$(/system/bin/sh "$MODDIR/ampdu.sh" mask) || tx_allow=0
+lsmod | grep -q '^wonder ' || insmod "$MODDIR/modules/wonder.ko" tx_allow="$tx_allow"
 lsmod | grep -q '^wonder_shim ' || insmod "$MODDIR/modules/wonder_shim.ko"
 
 # Android may exhaust its initial HAL retries before the new WLAN driver is ready.

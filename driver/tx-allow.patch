@@ -1,0 +1,36 @@
+--- a/wonder/mac80211.c
++++ b/wonder/mac80211.c
+@@ -638,12 +638,18 @@
+ 	dev_kfree_skb_any(skb);
+ }
+ 
++/* Mask requests at start only. Never advertise unsupported capabilities. */
++static unsigned int tx_allow = 3;
++module_param(tx_allow, uint, 0600);
++MODULE_PARM_DESC(tx_allow, "Allowed TX features: bit 0 AMPDU, bit 1 rate adaptation");
++
+ static int wonder_start(struct ieee80211_hw *hw)
+ {
+ 	struct wonder_data *wonder = hw->priv;
+ 	struct wondertap_data *wondertap = wonder->wondertap_data;
+ 	struct wondertap_init_params *init_params = &wondertap->init_params;
+ 	const char* pdev_name = physical_name;
++	unsigned int allowed = READ_ONCE(tx_allow);
+ 	int ret;
+ 
+ 	/* This should turn on the hardware and frame reception. */
+@@ -668,12 +674,12 @@
+ 
+ 	/* AMPDU logic */
+ 	init_params->ampdu_enable =
+-		wonder->ampdu_enable && wondertap->cap.bits.ampdu_aggregation;
++		(allowed & BIT(0)) && wonder->ampdu_enable && wondertap->cap.bits.ampdu_aggregation;
+ 	wonder->ampdu_enable = init_params->ampdu_enable;
+ 
+ 	/* Rate Adaptation logic */
+ 	init_params->rate_adaptation_enable =
+-		wonder->ra_enable && wondertap->cap.bits.rate_adaptation;
++		(allowed & BIT(1)) && wonder->ra_enable && wondertap->cap.bits.rate_adaptation;
+ 	wonder->ra_enable = init_params->rate_adaptation_enable;
+ 
+ 	/* mac80211 counts attempts, the provider counts retries. */

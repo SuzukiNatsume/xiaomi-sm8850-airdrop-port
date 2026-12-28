@@ -30,7 +30,9 @@ if [ -f "$PATCHER" ]; then
         restorecon "$DE_PB" >/dev/null 2>&1
     fi
     # Stage patcher outside $MODDIR because KernelSU removes $MODDIR right after uninstall.sh returns
-    mkdir -p "$CLEANUPDIR"
+    mkdir -p "$CLEANUPDIR/bin"
+    cp -f "$MODDIR/bin/ampdu" "$CLEANUPDIR/bin/ampdu"
+    chmod 755 "$CLEANUPDIR/bin/ampdu"
     cp -f "$MODDIR/ampdu.sh" "$CLEANUPDIR/ampdu.sh"
     cp -f "$MODDIR/mosey-timeout.sh" "$CLEANUPDIR/mosey-timeout.sh"
     cp -f "$PATCHER" "$CLEANUPDIR/pb_flag_patcher"

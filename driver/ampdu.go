@@ -1,5 +1,5 @@
 // Build: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../ksu_module_v2/bin/ampdu ampdu.go
-// stdin/stdout filter. Exit 2 for unsupported snapshots, 3 for already enabled.
+// stdin/stdout filter. Exit 2 for unsupported snapshots, 3 for no change.
 package main
 
 import (
@@ -32,6 +32,21 @@ func read(r io.Reader) []byte {
 	return v
 }
 func main() {
+	check(len(os.Args) <= 2)
+	mode := "11" // No arguments replay the v2.4 patch for backup migration.
+	if len(os.Args) == 2 {
+		mode = os.Args[1]
+	}
+	switch mode {
+	case "00", "01", "10", "11", "inspect":
+	default:
+		check(false)
+	}
+	var wantAmpdu, wantRA uint64
+	if mode != "inspect" {
+		wantAmpdu, wantRA = uint64(mode[0]-'0'), uint64(mode[1]-'0')
+	}
+	current := []byte("00")
 	data := read(os.Stdin)
 	p := data
 	check(bytes.Equal(take(&p, 8), []byte{1, 0, 0, 0, 0, 0, 0, 0}))
@@ -48,7 +63,7 @@ func main() {
 	var out []byte
 	outputCount := count
 	var prev uint64
-	inserted, enabled, amsdu, ra := false, false, false, false
+	inserted, changed, amsdu, ra := false, false, false, false
 	for j := uint64(0); j < count; j++ {
 		token := num(&flags)
 		id := prev + (token >> 3)
@@ -68,27 +83,43 @@ func main() {
 			amsdu = kind == 1
 		}
 		if id == 45768306 {
-			ra = kind == 1
+			check(kind <= 1)
+			ra = true
+			current[1] += byte(kind)
+			changed = changed || kind != wantRA
+			kind = wantRA
 		}
 		if id == target {
 			check(kind <= 1)
-			enabled = kind == 1
-			kind = 1
+			current[0] += byte(kind)
+			changed = changed || kind != wantAmpdu
+			kind = wantAmpdu
 			inserted = true
 		}
-		if id > target && !inserted {
+		if wantAmpdu == 1 && id > target && !inserted {
 			out = binary.AppendUvarint(out, (target-prev)<<3|1)
 			prev = target
 			inserted = true
+			changed = true
 			outputCount++
 		}
 		out = binary.AppendUvarint(out, (id-prev)<<3|kind)
 		out = append(out, before[:len(before)-len(flags)]...)
 		prev = id
 	}
-	check(len(flags) == 0 && inserted && amsdu && ra)
-	if enabled {
-		os.Exit(3)
+	check(len(flags) == 0 && amsdu && ra)
+	if mode == "inspect" {
+		_, e := os.Stdout.Write(append(current, '\n'))
+		check(e == nil)
+		return
+	}
+	if !changed {
+		if len(os.Args) == 1 {
+			os.Exit(3)
+		}
+		_, e := os.Stdout.Write(data)
+		check(e == nil)
+		return
 	}
 	var buf bytes.Buffer
 	w, e := flate.NewWriter(&buf, flate.DefaultCompression)

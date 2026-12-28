@@ -135,9 +135,9 @@
  		wonder->ra_enable && wondertap->cap.bits.rate_adaptation;
  	wonder->ra_enable = init_params->rate_adaptation_enable;
  
-+	/* mac80211 counts attempts, the provider counts retries. */
-+	init_params->mgmt_retry_limit = hw->wiphy->retry_short ? hw->wiphy->retry_short - 1 : 0;
-+	init_params->data_retry_limit = hw->wiphy->retry_long ? hw->wiphy->retry_long - 1 : 0;
++	/* Leave retry limits at 0 so Peach v2 firmware keeps its default RA fallback chain. */
++	init_params->mgmt_retry_limit = 0;
++	init_params->data_retry_limit = 0;
  	ret = wondertap_init(wondertap, init_params);
 +	pr_info("myron612: init=%d AMPDU=%u RA=%u\n", ret,
 +		init_params->ampdu_enable, init_params->rate_adaptation_enable);
