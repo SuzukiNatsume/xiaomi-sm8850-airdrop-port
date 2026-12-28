@@ -1,6 +1,6 @@
 id=xiaomi_sm8850_airdrop_port
 name=Xiaomi SM8850 (8e5) Native AirDrop Port
-version=v2.2
-versionCode=4
+version=v2.4
+versionCode=7
 author=Antigravity
-description=Backports native AirDrop interoperability (Xiaomi MiShare + Google Quick Share/Mosey) for Xiaomi SM8850 (8e5) HyperOS 4 devices (GKI 6.12 / Peach v2). Tested on REDMI K90 Pro Max (myron).
+description=MiShare + Google Quick Share AirDrop for myron (HyperOS 4, GKI 6.12, Peach v2). SM-S9480 firmware, matched QCA/Wonder drivers and Mosey A-MPDU.

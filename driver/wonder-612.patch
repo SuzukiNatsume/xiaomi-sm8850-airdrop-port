@@ -1,0 +1,241 @@
+--- a/wonder/main.c
++++ b/wonder/main.c
+@@ -55,10 +55,19 @@
+ 	return false;
+ }
+ 
++/* myron has two platform devices sharing the same device tree node. */
++static int wonder_is_provider(struct device *candidate, const void *data)
++{
++	const struct device *master = data;
++	const struct wondertap_data *wt = dev_get_drvdata(master);
++
++	return candidate != master && candidate->of_node == wt->wlan_node;
++}
++
+ static int wonder_master_bind(struct device *dev)
+ {
+ 	struct wondertap_data *wondertap = dev_get_drvdata(dev);
+-	struct platform_device *wlan_pdev;
++	struct device *provider;
+ 	struct wondertap_priv *wlan_priv;
+ 	struct wonder_data *wonder;
+ 	int ret;
+@@ -69,14 +78,16 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	wlan_pdev = of_find_device_by_node(wondertap->wlan_node);
+-	if (!wlan_pdev) {
++	/* Match the bound provider, never the shim's own platform device. */
++	provider = bus_find_device(&platform_bus_type, NULL, dev, wonder_is_provider);
++	if (!provider) {
+ 		dev_err(dev, "%s(): Cannot find wlan platform device!\n", __func__);
+ 		component_unbind_all(dev, NULL);
+ 		return -ENODEV;
+ 	}
+ 
+-	wlan_priv = platform_get_drvdata(wlan_pdev);
++	ret = -EINVAL;
++	wlan_priv = dev_get_drvdata(provider);
+ 	if (!wlan_priv || !wlan_priv->wonder_ops)
+ 		goto err;
+ 
+@@ -86,7 +97,9 @@
+ 		goto err;
+ 	}
+ 	/* All matched, hook the ops to wondertap interface. */
+-	wondertap_register_ops(wlan_priv->wonder_ops);
++	ret = wondertap_register_ops(wlan_priv->wonder_ops);
++	if (ret)
++		goto err;
+ 	wondertap->wonder_ops = wlan_priv->wonder_ops;
+ 	wondertap->wifi_ver = wlan_priv->ver;
+ 	dev_info(dev, "%s(): Connected to wlan ver %d (cur: wonder ver %d)!\n",
+@@ -96,21 +109,35 @@
+ 		dev_err(dev, "Failed to get wondertap capabilities, error: %d\n", ret);
+ 		goto err;
+ 	}
+-	put_device(&wlan_pdev->dev);
++	dev_info(dev, "myron612: provider=%d AMPDU=%u RA=%u AMSDU=%u\n",
++		 wlan_priv->ver, wondertap->cap.bits.ampdu_aggregation,
++		 wondertap->cap.bits.rate_adaptation, wondertap->cap.bits.amsdu_aggregation);
+ 
+ 	/* Initialize mac80211 follow the get capabilities from wondertap. */
+ 	wonder = wonder_mac80211_init(wondertap);
+ 	if (!wonder) {
+-		dev_err(dev, "Failed to initlalize mac80211\n");
++		ret = -ENOMEM;
++		dev_err(dev, "Failed to initialize mac80211\n");
+ 		goto err;
+ 	}
+ 	wondertap->wonder = wonder;
+-	return wonder_debugfs_init(wonder);
++	ret = wonder_debugfs_init(wonder);
++	if (ret) {
++		wonder_mac80211_exit();
++		wondertap->wonder = NULL;
++		goto err;
++	}
++	put_device(provider);
++	return 0;
+ err:
++	if (wondertap->wonder_ops) {
++		wondertap_unregister_ops(wondertap->wonder_ops);
++		wondertap->wonder_ops = NULL;
++	}
+ 	dev_err(dev, "%s(): wlan driver data invalid!\n", __func__);
+-	put_device(&wlan_pdev->dev);
++	put_device(provider);
+ 	component_unbind_all(dev, NULL);
+-	return -EINVAL;
++	return ret;
+ }
+ 
+ static void wonder_master_unbind(struct device *dev)
+@@ -122,6 +149,8 @@
+ 	wonder_debugfs_exit(wondertap->wonder);
+ 	wonder_mac80211_exit();
+ 	wondertap_unregister_ops(wondertap->wonder_ops);
++	wondertap->wonder_ops = NULL;
++	wondertap->wonder = NULL;
+ 	component_unbind_all(dev, NULL);
+ }
+ 
+@@ -145,7 +174,14 @@
+ 	dev_info(&pdev->dev, "%s(): probe\n", __func__);
+ 
+ 	wondertap = devm_kzalloc(&pdev->dev, sizeof(*wondertap), GFP_KERNEL);
++	if (!wondertap)
++		return -ENOMEM;
++
+ 	provider_node = of_parse_phandle(pdev->dev.of_node, "wondertap-provider", 0);
++	/* The myron shim shares the CNSS provider node with the master. */
++	if (!provider_node && of_device_is_compatible(pdev->dev.of_node,
++						      "qcom,cnss-vendor-wlan-wonder"))
++		provider_node = of_node_get(pdev->dev.of_node);
+ 	if (!provider_node) {
+ 		dev_err(&pdev->dev, "%s(): Missing 'wondertap-provider' in DTS\n", __func__);
+ 		return -ENODEV;
+@@ -154,10 +190,9 @@
+ 	/* Assign wondertap interface version will be used in the match process. */
+ 	wondertap->ver = WONDER_VERSION_1_6_6;
+ 	platform_set_drvdata(pdev, wondertap);
+-	component_match_add_release(&pdev->dev, &match, NULL,
++	component_match_add_release(&pdev->dev, &match, component_release_of,
+ 							wonder_compare_dev, provider_node);
+ 
+-	of_node_put(provider_node);
+ 	ret = component_master_add_with_match(&pdev->dev, &wonder_comp_ops, match);
+ 	if (ret) {
+ 		dev_err(&pdev->dev, "%s(): Missing component\n", __func__);
+--- a/wonder/mac80211.c
++++ b/wonder/mac80211.c
+@@ -676,7 +676,12 @@
+ 		wonder->ra_enable && wondertap->cap.bits.rate_adaptation;
+ 	wonder->ra_enable = init_params->rate_adaptation_enable;
+ 
++	/* mac80211 counts attempts, the provider counts retries. */
++	init_params->mgmt_retry_limit = hw->wiphy->retry_short ? hw->wiphy->retry_short - 1 : 0;
++	init_params->data_retry_limit = hw->wiphy->retry_long ? hw->wiphy->retry_long - 1 : 0;
+ 	ret = wondertap_init(wondertap, init_params);
++	pr_info("myron612: init=%d AMPDU=%u RA=%u\n", ret,
++		init_params->ampdu_enable, init_params->rate_adaptation_enable);
+ 	if (ret) {
+ 		wonder_error("Failed to initialize wondertap0, error: %d\n", ret);
+ 		return ret;
+@@ -733,7 +738,11 @@
+ 	wondertap_deinit(wonder->wondertap_data);
+ }
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
+ static int wonder_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
++#else
++static int wonder_config(struct ieee80211_hw *hw, u32 changed)
++#endif
+ {
+ 	/* Handle configuration changes (rate control, power, etc.) */
+ 	wonder_debug(DRV_NAME ": HW configuration changed (0x%X).\n", changed);
+@@ -1055,7 +1064,9 @@
+ 
+ 	if (link_sta->ht_cap.ht_supported) {
+ 		sta_info->ht_capa.cap_info = link_sta->ht_cap.cap;
+-		sta_info->ht_capa.ampdu_params_info = 0x1f;
++		sta_info->ht_capa.ampdu_params_info =
++			FIELD_PREP(IEEE80211_HT_AMPDU_PARM_FACTOR, link_sta->ht_cap.ampdu_factor) |
++			FIELD_PREP(IEEE80211_HT_AMPDU_PARM_DENSITY, link_sta->ht_cap.ampdu_density);
+ 		sta_info->ht_capa.mcs = link_sta->ht_cap.mcs;
+ 		sta_info->capability_mask |= BIT(WONDERTAP_STATION_CAP_HT);
+ 	}
+@@ -1079,9 +1090,7 @@
+ static int wonder_sta_add(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 			struct ieee80211_sta *sta)
+ {
+-	wonder_update_station_state(hw, sta, WONDERTAP_STATION_STATE_NEW);
+-	wonder_info("%s().\n", __func__);
+-	return 0;
++	return wonder_update_station_state(hw, sta, WONDERTAP_STATION_STATE_NEW);
+ }
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+--- a/wonder/nl80211_ven_cmd.c
++++ b/wonder/nl80211_ven_cmd.c
+@@ -385,9 +385,7 @@
+ 	wonder_info("Apply TX rate: max_preamble=%u, max_bw=%u, max_nss=%u, max_mcs=%u\n",
+ 		tx_rate_params.max_preamble, tx_rate_params.max_bw, tx_rate_params.max_nss,
+ 		tx_rate_params.max_mcs);
+-	wondertap_set_tx_rate_mask(wonder->wondertap_data, &tx_rate_params);
+-
+-	return 0;
++	return wondertap_set_tx_rate_mask(wonder->wondertap_data, &tx_rate_params);
+ }
+ 
+ static int wonder_vendor_cmd_set_reg(struct wiphy *wiphy,
+@@ -849,6 +847,8 @@
+ 		return -EINVAL;
+ 	}
+ 
++	if (nla_len(tb[WONDER_VEN_ATTR_STA_INFO_MAC]) != ETH_ALEN)
++		return -EINVAL;
+ 	nla_memcpy(sta_info.mac, tb[WONDER_VEN_ATTR_STA_INFO_MAC], ETH_ALEN);
+ 
+ 	if (tb[WONDER_VEN_ATTR_STA_INFO_AID])
+@@ -904,8 +904,7 @@
+ 	pr_debug("SET_STATION_INFO: action=%u, mac=%pM, aid=%u, cap_mask=0x%x\n",
+ 		    action, sta_info.mac, sta_info.aid, sta_info.capability_mask);
+ 
+-	wondertap_set_station_info(wonder->wondertap_data, action, &sta_info);
+-	return 0;
++	return wondertap_set_station_info(wonder->wondertap_data, action, &sta_info);
+ }
+ 
+ static int wonder_vendor_cmd_set_features(struct wiphy *wiphy,
+--- a/wonder/wondertap.c
++++ b/wonder/wondertap.c
+@@ -82,7 +82,7 @@
+ 
+ int wondertap_init(struct wondertap_data *wondertap, const struct wondertap_init_params *_params)
+ {
+-	struct wondertap_init_params params;
++	struct wondertap_init_params params = {};
+ 	int ret = -EOPNOTSUPP;
+ #define WONDER_INIT_RETRY_CNT 5
+ #define WONDER_INIT_RETRY_WAIT 400
+@@ -123,6 +123,8 @@
+ 
+ 	params.channel_hopping_enable = _params->channel_hopping_enable;
+ 	params.ampdu_enable = _params->ampdu_enable;
++	params.mgmt_retry_limit = _params->mgmt_retry_limit;
++	params.data_retry_limit = _params->data_retry_limit;
+ 	params.amsdu_enable = _params->amsdu_enable;
+ 
+ 	wondertap_dump_init_params(&params);
+@@ -300,7 +302,7 @@
+ 		}
+ 	} else {
+ 		wonder_warn("wondertap is not active; caching incoming TX rate settings.\n");
+-		ret = -ENODEV;
++		ret = 0; /* Cached for the next wondertap_init(). */
+ 	}
+ 
+ 	mutex_unlock(&wondertap->lock);

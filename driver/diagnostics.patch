@@ -1,0 +1,23 @@
+--- a/vendor/qcom/opensource/wlan/qcacld-3.0/core/wma/src/wma_main.c
++++ b/vendor/qcom/opensource/wlan/qcacld-3.0/core/wma/src/wma_main.c
+@@ -5610,6 +5610,9 @@
+ 	cfg->is_passthru_ampdu_ra_supported =
+ 		wmi_service_enabled(wmi_handle,
+ 				    wmi_service_passthru_vdev_ampdu_ra_support);
++	pr_info("myron612: WMI416=%u WMI496=%u WMI506=%u\n",
++		wmi_service_enabled(wmi_handle, wmi_service_use_sta_vdev_for_p2p_device),
++		cfg->is_passthru_chan_hop_supported, cfg->is_passthru_ampdu_ra_supported);
+ }
+ #else
+ static inline void wma_get_passthru_support(struct wmi_unified *wmi_handle,
+--- a/vendor/qcom/opensource/wlan/qcacld-3.0/components/p2p/dispatcher/inc/cfg_p2p.h
++++ b/vendor/qcom/opensource/wlan/qcacld-3.0/components/p2p/dispatcher/inc/cfg_p2p.h
+@@ -182,7 +182,7 @@
+  */
+ #define CFG_USE_STA_VDEV_FOR_P2P_DEVICE CFG_INI_BOOL(\
+ 					"sta_vdev_for_p2p_device", \
+-					false, \
++					true, \
+ 					"use sta vdev for p2p device")
+ 
+ /*

@@ -1,0 +1,57 @@
+--- a/vendor/qcom/opensource/wlan/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
++++ b/vendor/qcom/opensource/wlan/qcacld-3.0/core/hdd/src/wlan_hdd_wondertap.c
+@@ -2091,7 +2091,8 @@
+ 	case WONDERTAP_STATION_STATE_UPDATE:
+ 		hdd_debug("set_station_info aid %d", info->aid);
+ 		for (i = 0; i < WLAN_PASSTHRU_MAX_PEER; i++) {
+-			if (qdf_is_macaddr_equal(&peer_tbl[i].mac_addr,
++			if (peer_tbl[i].peer_status != PASSTHRU_PEER_SETUP_NOT_DONE &&
++			    qdf_is_macaddr_equal(&peer_tbl[i].mac_addr,
+ 						 &peer_mac))
+ 				break;
+ 		}
+@@ -2119,7 +2120,8 @@
+ 
+ 	case WONDERTAP_STATION_STATE_DEL:
+ 		for (i = 0; i < WLAN_PASSTHRU_MAX_PEER; i++) {
+-			if (qdf_is_macaddr_equal(&peer_tbl[i].mac_addr,
++			if (peer_tbl[i].peer_status != PASSTHRU_PEER_SETUP_NOT_DONE &&
++			    qdf_is_macaddr_equal(&peer_tbl[i].mac_addr,
+ 						 &peer_mac))
+ 				break;
+ 		}
+@@ -2142,7 +2144,8 @@
+ 
+ 	case WONDERTAP_STATION_STATE_QUERY:
+ 		for (i = 0; i < WLAN_PASSTHRU_MAX_PEER; i++) {
+-			if (qdf_is_macaddr_equal(&peer_tbl[i].mac_addr,
++			if (peer_tbl[i].peer_status != PASSTHRU_PEER_SETUP_NOT_DONE &&
++			    qdf_is_macaddr_equal(&peer_tbl[i].mac_addr,
+ 						 &peer_mac))
+ 				break;
+ 		}
+--- a/vendor/qcom/opensource/wlan/qcacld-3.0/Kbuild
++++ b/vendor/qcom/opensource/wlan/qcacld-3.0/Kbuild
+@@ -1499,6 +1499,9 @@
+ 		$(IPA_DIR)/core/src/wlan_ipa_core.o \
+ 		$(IPA_DIR)/core/src/wlan_ipa_stats.o \
+ 		$(IPA_DIR)/core/src/wlan_ipa_rm.o
++ifeq ($(CONFIG_IPA_OPT_WIFI_DP_LOGGING), y)
++IPA_OBJS += $(IPA_DIR)/core/src/wlan_ipa_logging.o
++endif
+ endif
+ 
+ $(call add-wlan-objs,ipa,$(IPA_OBJS))
+--- a/vendor/qcom/opensource/wlan/qcacld-3.0/core/hdd/inc/wlan_hdd_misc.h
++++ b/vendor/qcom/opensource/wlan/qcacld-3.0/core/hdd/inc/wlan_hdd_misc.h
+@@ -42,8 +42,8 @@
+ #endif
+ 
+ #ifdef MSM_PLATFORM
+-#define WLAN_INI_FILE              "wlan/qca_cld/" PREFIX "WCNSS_qcom_cfg.ini"
+-#define WLAN_MAC_FILE              "wlan/qca_cld/" PREFIX "wlan_mac.bin"
++#define WLAN_INI_FILE              "wlan/WCNSS_qcom_cfg.ini"
++#define WLAN_MAC_FILE              "wlan/qca_cld/peach_v2/wlan_mac.bin"
+ #else
+ #define WLAN_INI_FILE              "wlan/" PREFIX "qcom_cfg.ini"
+ #define WLAN_MAC_FILE              "wlan/" PREFIX "wlan_mac.bin"

@@ -1,0 +1,12 @@
+__pycache__/
+*.ko
+*.symvers
+*.tgz
+/stock/
+/vendor/
+/wonder/
+/xiaomi/
+/ack/
+/out_stable/
+/clang19/
+/candidate/
